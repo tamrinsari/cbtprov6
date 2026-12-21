@@ -3158,6 +3158,54 @@
     }
 
     /* ================= MUAT DATA DASHBOARD & MASTER GURU ================= */
+    function getCurrentTeacherAccess() {
+      const s = STATE.session;
+      if (!s || s.Role !== 'GURU') return { isRestricted: false, allowedSubjectIds: null, allowedClassIds: null, allowedGradeLevels: null };
+      if (s.IsAdmin !== false) return { isRestricted: false, allowedSubjectIds: null, allowedClassIds: null, allowedGradeLevels: null };
+
+      const tObj = (STATE.master.teachers || []).find(t => String(t.TeacherID) === String(s.RefID) || String(t.Username).toLowerCase() === String(s.Username).toLowerCase()) || s;
+      const tMode = String(tObj.TeacherMode || s.TeacherMode || 'GURU_MAPEL').toUpperCase();
+      const subjIds = String(tObj.SubjectIDs || s.SubjectIDs || '').split(',').map(x => x.trim()).filter(Boolean);
+      const clsIds = String(tObj.AssignedClassIDs || s.AssignedClassIDs || '').split(',').map(x => x.trim()).filter(Boolean);
+
+      const gradeLevels = [];
+      if (tMode === 'GURU_KELAS' && clsIds.length > 0) {
+        (STATE.master.classes || []).forEach(c => {
+          if (clsIds.includes(String(c.ClassID)) && c.GradeLevel) {
+            const g = String(c.GradeLevel).trim();
+            if (!gradeLevels.includes(g)) gradeLevels.push(g);
+          }
+        });
+      }
+
+      return {
+        isRestricted: true,
+        teacherMode: tMode,
+        allowedSubjectIds: subjIds.length > 0 ? subjIds : null,
+        allowedClassIds: (tMode === 'GURU_KELAS' && clsIds.length > 0) ? clsIds : null,
+        allowedGradeLevels: (tMode === 'GURU_KELAS' && gradeLevels.length > 0) ? gradeLevels : null
+      };
+    }
+
+    function filterBankByTeacherAccess(b) {
+      const acc = getCurrentTeacherAccess();
+      if (!acc.isRestricted) return true;
+      if (acc.allowedSubjectIds && !acc.allowedSubjectIds.includes(String(b.SubjectID))) return false;
+      if (acc.allowedGradeLevels && !acc.allowedGradeLevels.includes(String(b.ClassLevel))) return false;
+      return true;
+    }
+
+    function filterExamByTeacherAccess(ex) {
+      const acc = getCurrentTeacherAccess();
+      if (!acc.isRestricted) return true;
+      if (acc.allowedSubjectIds && !acc.allowedSubjectIds.includes(String(ex.SubjectID))) return false;
+      if (acc.allowedClassIds) {
+        const exCls = String(ex.ClassIDs || '').split(',').map(x => x.trim()).filter(Boolean);
+        if (exCls.length > 0 && !exCls.some(id => acc.allowedClassIds.includes(id) || id === 'ALL')) return false;
+      }
+      return true;
+    }
+
     async function refreshTeacherData() {
       const res = await callBackend('getTeacherDashboardBundle', [STATE.token], 'Memuat data sistem CBT...');
       if (!res || !res.success) return;
@@ -3201,27 +3249,32 @@
     }
 
     function populateDropdownFilters() {
+      const acc = getCurrentTeacherAccess();
+      const visibleClasses = (STATE.master.classes || []).filter(c => !acc.allowedClassIds || acc.allowedClassIds.includes(String(c.ClassID)));
+      const visibleBanks = (STATE.master.banks || []).filter(filterBankByTeacherAccess);
+      const visibleSubjects = (STATE.master.subjects || []).filter(s => !acc.allowedSubjectIds || acc.allowedSubjectIds.includes(String(s.SubjectID)));
+
       // Filter Kelas di Data Siswa
       const clsFilter = document.getElementById('filterStudentClass');
       const curClsVal = clsFilter.value;
       clsFilter.innerHTML = '<option value="">-- Semua Kelas --</option>' +
-        STATE.master.classes.map(c => `<option value="${c.ClassID}">${escapeHtml(c.ClassName)} (Kelas ${escapeHtml(c.GradeLevel)})</option>`).join('');
+        visibleClasses.map(c => `<option value="${c.ClassID}">${escapeHtml(c.ClassName)} (Kelas ${escapeHtml(c.GradeLevel)})</option>`).join('');
       clsFilter.value = curClsVal;
 
       // Filter Bank Soal & Impor Word
       const bankOptionsHtml = '<option value="">-- Semua Bank Soal --</option>' +
-        STATE.master.banks.map(b => `<option value="${b.BankID}">${escapeHtml(b.BankTitle)} (${escapeHtml(b.SubjectName)} - Kls ${escapeHtml(b.ClassLevel)})</option>`).join('');
+        visibleBanks.map(b => `<option value="${b.BankID}">${escapeHtml(b.BankTitle)} (${escapeHtml(b.SubjectName)} - Kls ${escapeHtml(b.ClassLevel)})</option>`).join('');
       document.getElementById('filterQBank').innerHTML = bankOptionsHtml;
 
       document.getElementById('wordImportBankSelect').innerHTML = '<option value="">-- Pilih Bank Soal Tujuan --</option>' +
-        STATE.master.banks.map(b => `<option value="${b.BankID}">${escapeHtml(b.BankTitle)} (${escapeHtml(b.SubjectName)} - Kls ${escapeHtml(b.ClassLevel)})</option>`).join('');
+        visibleBanks.map(b => `<option value="${b.BankID}">${escapeHtml(b.BankTitle)} (${escapeHtml(b.SubjectName)} - Kls ${escapeHtml(b.ClassLevel)})</option>`).join('');
 
       // Filter Mata Pelajaran
       const subjOptionsHtml = '<option value="">-- Semua Mata Pelajaran --</option>' +
-        STATE.master.subjects.map(s => `<option value="${s.SubjectID}">${escapeHtml(s.SubjectCode)} - ${escapeHtml(s.SubjectName)}</option>`).join('');
+        visibleSubjects.map(s => `<option value="${s.SubjectID}">${escapeHtml(s.SubjectCode)} - ${escapeHtml(s.SubjectName)}</option>`).join('');
       document.getElementById('filterQSubject').innerHTML = subjOptionsHtml;
       document.getElementById('analysisSubjectSelect').innerHTML = '<option value="">-- Pilih Mata Pelajaran --</option>' +
-        STATE.master.subjects.map(s => `<option value="${s.SubjectID}">${escapeHtml(s.SubjectName)}</option>`).join('');
+        visibleSubjects.map(s => `<option value="${s.SubjectID}">${escapeHtml(s.SubjectName)}</option>`).join('');
 
       // Dropdown Pilih Ujian pada Laporan & Analisis
       const examOpts = '<option value="">-- Pilih Jadwal Ujian --</option>' +
@@ -3402,18 +3455,19 @@
             <label>Mode Peran Guru *</label>
             <select id="mdlTchMode" class="form-control" onchange="toggleTeacherModeFields()">
               <option value="GURU_MAPEL" ${tMode === 'GURU_MAPEL' ? 'selected' : ''}>Guru Mata Pelajaran (SMP/SMA/SMK/Mapel SD)</option>
-              <option value="GURU_KELAS" ${tMode === 'GURU_KELAS' ? 'selected' : ''}>Guru Kelas SD (Kelas 1 - 6, Terisolasi per Kelas)</option>
+              <option value="GURU_KELAS" ${tMode === 'GURU_KELAS' ? 'selected' : ''}>Guru Kelas SD (Kelas 1 - 6, Terisolasi per Kelas &amp; Mapel)</option>
             </select>
           </div>
         </div>
-        <div id="mdlTchSubjectWrap" class="form-group ${tMode === 'GURU_KELAS' ? 'hidden' : ''}">
+        <div id="mdlTchSubjectWrap" class="form-group">
           <label>Mata Pelajaran yang Diampu</label>
           <div style="padding:10px; border:1px solid var(--border); border-radius:8px;">${subjCheckboxes || 'Tambahkan Mata Pelajaran terlebih dahulu'}</div>
+          <small style="color:var(--text-muted);">Kosongkan jika guru mengampu semua mata pelajaran, atau centang mata pelajaran spesifik yang diajarkan.</small>
         </div>
         <div id="mdlTchClassWrap" class="form-group ${tMode === 'GURU_KELAS' ? '' : 'hidden'}">
           <label>Kelas yang Diampu (Khusus Guru Kelas SD 1-6)</label>
           <div style="padding:10px; border:1px solid var(--border); border-radius:8px;">${clsCheckboxes || 'Tambahkan Kelas terlebih dahulu'}</div>
-          <small style="color:var(--text-muted);">Saat login, Guru Kelas hanya dapat mengakses kelas, siswa, bank soal, ujian, dan monitoring pada kelas yang dipilih.</small>
+          <small style="color:var(--text-muted);">Saat login, Guru Kelas hanya dapat mengakses kelas, siswa, bank soal, dan ujian pada kelas serta mata pelajaran yang dipilih.</small>
         </div>
       `;
       const footer = `
@@ -3427,7 +3481,8 @@
       const mode = document.getElementById('mdlTchMode') ? document.getElementById('mdlTchMode').value : 'GURU_MAPEL';
       const sw = document.getElementById('mdlTchSubjectWrap');
       const cw = document.getElementById('mdlTchClassWrap');
-      if (sw) sw.classList.toggle('hidden', mode === 'GURU_KELAS');
+      // Mata pelajaran selalu tampil untuk GURU_MAPEL maupun GURU_KELAS
+      if (sw) sw.classList.remove('hidden');
       if (cw) cw.classList.toggle('hidden', mode !== 'GURU_KELAS');
     }
 
@@ -3443,7 +3498,7 @@
         Password: document.getElementById('mdlTchPass').value.trim(),
         Phone: document.getElementById('mdlTchPhone').value.trim(),
         TeacherMode: tMode,
-        SubjectIDs: tMode === 'GURU_KELAS' ? '' : checkedSubjs.join(','),
+        SubjectIDs: checkedSubjs.join(','),
         AssignedClassIDs: tMode === 'GURU_KELAS' ? checkedCls.join(',') : ''
       };
       const res = await callBackend('saveTeacher', [STATE.token, payload], 'Menyimpan data guru...');
@@ -3794,6 +3849,7 @@
       const fSubj = document.getElementById('filterBankSubject') ? document.getElementById('filterBankSubject').value : '';
       const fGrade = document.getElementById('filterBankGrade') ? document.getElementById('filterBankGrade').value : '';
       const list = (STATE.master.banks || []).filter(b => {
+        if (!filterBankByTeacherAccess(b)) return false;
         if (fSubj && String(b.SubjectID) !== String(fSubj)) return false;
         if (fGrade && String(b.ClassLevel) !== String(fGrade)) return false;
         return true;
@@ -3915,7 +3971,15 @@
       };
       const res = await callBackend('getQuestionsByFilter', [STATE.token, filters], 'Memuat daftar butir soal...');
       if (!res || !res.success) return;
-      STATE.questionsList = res.questions || [];
+      const acc = getCurrentTeacherAccess();
+      const rawList = res.questions || [];
+      STATE.questionsList = acc.isRestricted
+        ? rawList.filter(q => {
+            if (acc.allowedSubjectIds && !acc.allowedSubjectIds.includes(String(q.SubjectID))) return false;
+            if (acc.allowedGradeLevels && !acc.allowedGradeLevels.includes(String(q.ClassLevel))) return false;
+            return true;
+          })
+        : rawList;
       renderQuestionsTable();
     }
 
@@ -4761,6 +4825,7 @@
 
       const fCls = document.getElementById('filterExamClass') ? document.getElementById('filterExamClass').value : '';
       const filteredExams = (STATE.master.exams || []).filter(ex => {
+        if (!filterExamByTeacherAccess(ex)) return false;
         if (!fCls) return true;
         const cids = String(ex.ClassIDs || '').split(',').map(x => x.trim());
         return cids.includes(String(fCls)) || cids.includes('ALL');
