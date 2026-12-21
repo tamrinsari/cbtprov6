@@ -3253,6 +3253,7 @@
       const visibleClasses = (STATE.master.classes || []).filter(c => !acc.allowedClassIds || acc.allowedClassIds.includes(String(c.ClassID)));
       const visibleBanks = (STATE.master.banks || []).filter(filterBankByTeacherAccess);
       const visibleSubjects = (STATE.master.subjects || []).filter(s => !acc.allowedSubjectIds || acc.allowedSubjectIds.includes(String(s.SubjectID)));
+      const visibleExams = (STATE.master.exams || []).filter(filterExamByTeacherAccess);
 
       // Filter Kelas di Data Siswa
       const clsFilter = document.getElementById('filterStudentClass');
@@ -3260,6 +3261,17 @@
       clsFilter.innerHTML = '<option value="">-- Semua Kelas --</option>' +
         visibleClasses.map(c => `<option value="${c.ClassID}">${escapeHtml(c.ClassName)} (Kelas ${escapeHtml(c.GradeLevel)})</option>`).join('');
       clsFilter.value = curClsVal;
+
+      // Filter Tingkat Kelas pada Daftar Soal
+      const qLevelSel = document.getElementById('filterQClassLevel');
+      if (qLevelSel) {
+        const curLvl = qLevelSel.value;
+        const allLvls = ['1','2','3','4','5','6','7','8','9','10','11','12'];
+        const allowedLvls = acc.allowedGradeLevels ? allLvls.filter(l => acc.allowedGradeLevels.includes(l)) : allLvls;
+        qLevelSel.innerHTML = '<option value="">-- Semua Tingkat Kelas --</option>' +
+          allowedLvls.map(l => `<option value="${l}">Kelas ${l}</option>`).join('');
+        qLevelSel.value = allowedLvls.includes(curLvl) ? curLvl : '';
+      }
 
       // Filter Bank Soal & Impor Word
       const bankOptionsHtml = '<option value="">-- Semua Bank Soal --</option>' +
@@ -3276,20 +3288,20 @@
       document.getElementById('analysisSubjectSelect').innerHTML = '<option value="">-- Pilih Mata Pelajaran --</option>' +
         visibleSubjects.map(s => `<option value="${s.SubjectID}">${escapeHtml(s.SubjectName)}</option>`).join('');
 
-      // Dropdown Pilih Ujian pada Laporan & Analisis
+      // Dropdown Pilih Ujian pada Laporan & Analisis (sudah difilter)
       const examOpts = '<option value="">-- Pilih Jadwal Ujian --</option>' +
-        STATE.master.exams.map(ex => `<option value="${ex.ExamID}">${escapeHtml(ex.ExamTitle)} (${escapeHtml(ex.SubjectName)} - ${escapeHtml(ex.ExamDate)})</option>`).join('');
+        visibleExams.map(ex => `<option value="${ex.ExamID}">${escapeHtml(ex.ExamTitle)} (${escapeHtml(ex.SubjectName)} - ${escapeHtml(ex.ExamDate)})</option>`).join('');
       document.getElementById('reportExamSelect').innerHTML = examOpts;
       document.getElementById('analysisExamSelect').innerHTML = examOpts;
 
       const monEx = document.getElementById('monitoringExamSelect');
       if (monEx) monEx.innerHTML = '<option value="">-- Semua Ujian --</option>' +
-        STATE.master.exams.map(ex => `<option value="${ex.ExamID}">${escapeHtml(ex.ExamTitle)} (${escapeHtml(ex.SubjectName)} - ${escapeHtml(ex.ExamDate)})</option>`).join('');
+        visibleExams.map(ex => `<option value="${ex.ExamID}">${escapeHtml(ex.ExamTitle)} (${escapeHtml(ex.SubjectName)} - ${escapeHtml(ex.ExamDate)})</option>`).join('');
       const monCls = document.getElementById('monitoringClassSelect');
       if (monCls) {
         const curMc = monCls.value;
         monCls.innerHTML = '<option value="">-- Semua Kelas --</option>' +
-          STATE.master.classes.map(c => `<option value="${c.ClassID}">${escapeHtml(c.ClassName)}</option>`).join('');
+          visibleClasses.map(c => `<option value="${c.ClassID}">${escapeHtml(c.ClassName)}</option>`).join('');
         monCls.value = curMc;
       }
       const monRm = document.getElementById('monitoringRoomSelect');
@@ -3317,7 +3329,7 @@
       if (cardCls) cardCls.innerHTML = clsFilter.innerHTML;
       const cardEx = document.getElementById('printCardExamSelect');
       if (cardEx) cardEx.innerHTML = '<option value="">-- Tidak menampilkan link --</option>' +
-        STATE.master.exams.map(ex => `<option value="${ex.ExamID}">${escapeHtml(ex.ExamTitle)} (${escapeHtml(ex.ExamDate)})</option>`).join('');
+        visibleExams.map(ex => `<option value="${ex.ExamID}">${escapeHtml(ex.ExamTitle)} (${escapeHtml(ex.ExamDate)})</option>`).join('');
 
       const attCls = document.getElementById('printAttClassSelect');
       if (attCls) attCls.innerHTML = clsFilter.innerHTML;
@@ -3884,7 +3896,12 @@
 
     function openBankModal(bankId = '') {
       const b = STATE.master.banks.find(x => x.BankID === bankId) || {};
-      const subjOpts = STATE.master.subjects.map(s =>
+      const acc = getCurrentTeacherAccess();
+      const visibleSubjects = (STATE.master.subjects || []).filter(s => !acc.allowedSubjectIds || acc.allowedSubjectIds.includes(String(s.SubjectID)));
+      const allLevels = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12'];
+      const visibleLevels = acc.allowedGradeLevels ? allLevels.filter(l => acc.allowedGradeLevels.includes(l)) : allLevels;
+
+      const subjOpts = visibleSubjects.map(s =>
         `<option value="${s.SubjectID}" ${String(b.SubjectID) === String(s.SubjectID) ? 'selected' : ''}>${escapeHtml(s.SubjectName)}</option>`
       ).join('');
       const tchList = (STATE.master.teachers && STATE.master.teachers.length > 0)
@@ -3907,7 +3924,7 @@
           <div class="form-group">
             <label>Tingkat Kelas *</label>
             <select id="mdlBankLevel" class="form-control">
-              ${['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12'].map(l => `<option value="${l}" ${String(b.ClassLevel) === l ? 'selected' : ''}>Kelas ${l}</option>`).join('')}
+              ${visibleLevels.map(l => `<option value="${l}" ${String(b.ClassLevel) === l ? 'selected' : ''}>Kelas ${l}</option>`).join('')}
             </select>
           </div>
           <div class="form-group">
@@ -4060,7 +4077,8 @@
       };
       const initOptCount = (q.Options && q.Options.length >= 5) ? 5 : 4;
 
-      const bankOpts = STATE.master.banks.map(b =>
+      const visibleBanks = (STATE.master.banks || []).filter(filterBankByTeacherAccess);
+      const bankOpts = visibleBanks.map(b =>
         `<option value="${b.BankID}" ${String(q.BankID) === String(b.BankID) ? 'selected' : ''}>${escapeHtml(b.BankTitle)} (${escapeHtml(b.SubjectName)})</option>`
       ).join('');
 
@@ -4772,7 +4790,7 @@
 
     function renderDashboardExamsTable() {
       const tbody = document.getElementById('dashboardExamsTableBody');
-      const sorted = (STATE.master.exams || []).slice().sort((a, b) => {
+      const sorted = (STATE.master.exams || []).filter(filterExamByTeacherAccess).slice().sort((a, b) => {
         const da = String(b.ExamDate || '') + ' ' + String(b.CreatedAt || '');
         const db = String(a.ExamDate || '') + ' ' + String(a.CreatedAt || '');
         return da.localeCompare(db);
@@ -4911,17 +4929,22 @@
 
       const selectedCls = String(ex.ClassIDs || '').split(',').map(s => s.trim()).filter(Boolean);
       window._examModalExcludedSet = new Set(String(ex.ExcludedStudentIDs || '').split(',').map(s => s.trim()).filter(Boolean));
-      const clsChecks = STATE.master.classes.map(c => `
+      const acc = getCurrentTeacherAccess();
+      const visibleClasses = (STATE.master.classes || []).filter(c => !acc.allowedClassIds || acc.allowedClassIds.includes(String(c.ClassID)));
+      const visibleSubjects = (STATE.master.subjects || []).filter(s => !acc.allowedSubjectIds || acc.allowedSubjectIds.includes(String(s.SubjectID)));
+      const visibleBanks = (STATE.master.banks || []).filter(filterBankByTeacherAccess);
+
+      const clsChecks = visibleClasses.map(c => `
         <label style="display:inline-flex; align-items:center; gap:6px; margin-right:14px; cursor:pointer;">
           <input type="checkbox" name="exClsChk" value="${c.ClassID}" ${selectedCls.includes(c.ClassID) ? 'checked' : ''} onchange="renderExamParticipantStudentList()">
           ${escapeHtml(c.ClassName)}
         </label>
       `).join('');
 
-      const subjOpts = STATE.master.subjects.map(s =>
+      const subjOpts = visibleSubjects.map(s =>
         `<option value="${s.SubjectID}" ${String(ex.SubjectID) === String(s.SubjectID) ? 'selected' : ''}>${escapeHtml(s.SubjectName)}</option>`
       ).join('');
-      const bankOpts = STATE.master.banks.map(b =>
+      const bankOpts = visibleBanks.map(b =>
         `<option value="${b.BankID}" ${String(ex.BankID) === String(b.BankID) ? 'selected' : ''}>${escapeHtml(b.BankTitle)} (${b.QuestionCount || 0} Soal)</option>`
       ).join('');
 
